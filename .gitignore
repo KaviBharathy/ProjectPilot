@@ -1,0 +1,9 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.env
+*.db
+tasks_backup.json
+.pytest_cache/
+.pytest_tmp/

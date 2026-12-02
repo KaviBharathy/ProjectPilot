@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Project Pilot | Goal & Sub-Task Tree + Kanban Command Center</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8fafc; color: #1e293b; font-family: 'Segoe UI', system-ui, sans-serif; }
+        .sidebar { min-height: 100vh; background-color: #0f172a; color: #cbd5e1; }
+        .kanban-col { background-color: #f1f5f9; border-radius: 12px; padding: 16px; min-height: 64vh; }
+        .task-card {
+            background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px;
+            padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .task-card:hover { transform: translateY(-2px); box-shadow: 0 6px 14px rgba(0,0,0,0.08); }
+        .parent-goal-pill {
+            background-color: #f5f3ff; border: 1px solid #ddd6fe; color: #5b21b6;
+            border-radius: 6px; padding: 4px 8px; font-size: 0.75rem; font-weight: 600;
+            margin-bottom: 8px; display: flex; align-items: flex-start; gap: 6px;
+        }
+        .subtask-kicker {
+            font-size: 0.68rem; font-weight: 700; text-transform: uppercase;
+            letter-spacing: 0.04em; color: #64748b; margin-bottom: 2px;
+        }
+        .badge-High { background-color: #fee2e2; color: #b91c1c; }
+        .badge-Medium { background-color: #fef3c7; color: #b45309; }
+        .badge-Low { background-color: #dcfce7; color: #15803d; }
+        .btn-pilot { background: linear-gradient(135deg, #4f46e5, #7c3aed); color: white; border: none; }
+        .btn-pilot:hover { opacity: 0.92; color: white; }
+
+        /* Goal -> Sub-Task Tree View Styles */
+        .goal-tree-group {
+            background: #ffffff; border: 1px solid #cbd5e1; border-left: 5px solid #6d28d9;
+            border-radius: 12px; padding: 16px 20px; margin-bottom: 18px;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+        }
+        .goal-tree-header {
+            display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+            gap: 10px; padding-bottom: 12px; border-bottom: 1px dashed #cbd5e1;
+        }
+        .subtask-branch-list {
+            margin-top: 12px; padding-left: 20px; border-left: 2px solid #c4b5fd;
+            display: flex; flex-direction: column; gap: 10px;
+        }
+        .subtask-node {
+            position: relative; background: #f8fafc; border: 1px solid #e2e8f0;
+            border-radius: 9px; padding: 12px 14px;
+            display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+        }
+        .subtask-node::before {
+            content: ""; position: absolute; left: -20px; top: 22px;
+            width: 18px; height: 2px; background: #c4b5fd;
+        }
+        .status-chip-todo { background: #e2e8f0; color: #334155; }
+        .status-chip-in_progress { background: #dbeafe; color: #1d4ed8; }
+        .status-chip-done { background: #dcfce7; color: #15803d; }
+
+        @keyframes slideInCard {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .stream-card-enter { animation: slideInCard 0.35s ease-out; border-left: 4px solid #4f46e5; }
+    </style>
+</head>
+<body>
+
+<div class="container-fluid">
+    <div class="row">
+        <!-- SIDEBAR -->
+        <nav class="col-md-2 d-none d-md-block sidebar p-3">
+            <div class="d-flex align-items-center mb-4">
+                <i class="bi bi-compass-fill text-primary fs-4 me-2"></i>
+                <span class="fs-5 fw-bold text-white">Project Pilot</span>
+            </div>
+
+            <div class="mb-3 p-2 rounded bg-dark border border-secondary small">
+                <div class="d-flex justify-content-between align-items-center">
+                    <span>WebSocket Sync</span>
+                    <span id="wsBadge" class="badge bg-secondary">Connecting...</span>
+                </div>
+            </div>
+
+            <div class="d-grid gap-2 mb-3">
+                <button class="btn btn-pilot btn-sm" data-bs-toggle="offcanvas" data-bs-target="#aiPilotDrawer">
+                    <i class="bi bi-stars me-1"></i> Ask AI Pilot (SSE)
+                </button>
+                <button id="exportJsonBtn" class="btn btn-outline-light btn-sm">
+                    <i class="bi bi-download me-1"></i> Export JSON Backup
+                </button>
+                <a href="/docs" target="_blank" class="btn btn-outline-info btn-sm">
+                    <i class="bi bi-file-earmark-code me-1"></i> Swagger API Docs
+                </a>
+            </div>
+
+            <!-- Live Analytics Box (with Main Goal Rollup) -->
+            <div class="p-3 rounded bg-dark border border-secondary small mb-3">
+                <div class="text-uppercase text-secondary fw-bold mb-2">Board Analytics</div>
+                <div>Main Goals: <strong id="statGoals" class="text-info">0</strong></div>
+                <div>High Priority: <strong id="statHigh" class="text-danger">0</strong></div>
+                <div>Medium Priority: <strong id="statMed" class="text-warning">0</strong></div>
+                <div>Low Priority: <strong id="statLow" class="text-success">0</strong></div>
+                <hr class="border-secondary my-2">
+                <div class="text-secondary mb-1">Goal Progress Rollup:</div>
+                <div id="goalRollupBox" class="d-flex flex-column gap-1 mb-2"></div>
+                <hr class="border-secondary my-2">
+                <div class="text-secondary mb-1">Active Tags (Set):</div>
+                <div id="uniqueTagsBox" class="d-flex flex-wrap gap-1"></div>
+            </div>
+        </nav>
+
+        <!-- MAIN CONTENT -->
+        <main class="col-md-10 ms-sm-auto px-md-4 py-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center pb-3 mb-3 border-bottom">
+                <div>
+                    <h4 class="fw-bold mb-1">Project Pilot Command Center</h4>
+                    <div class="d-flex align-items-center gap-3">
+                        <small class="text-muted" id="progressText">0% Completed</small>
+                        <div class="progress" style="width: 180px; height: 8px;">
+                            <div id="progressBar" class="progress-bar bg-primary" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2 mt-2 mt-md-0 align-items-center">
+                    <input type="text" id="searchInput" class="form-control form-control-sm" style="width: 240px;" placeholder="Filter main goal, sub-task, or #tag...">
+                    <button class="btn btn-pilot btn-sm text-nowrap" data-bs-toggle="offcanvas" data-bs-target="#aiPilotDrawer">
+                        <i class="bi bi-stars me-1"></i> Ask Pilot
+                    </button>
+                    <button class="btn btn-primary btn-sm text-nowrap" data-bs-toggle="modal" data-bs-target="#newTaskModal">
+                        <i class="bi bi-plus-lg me-1"></i> New Task
+                    </button>
+                </div>
+            </div>
+
+            <!-- VIEW SWITCHER: GOAL TREE VIEW vs KANBAN BOARD VIEW -->
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <ul class="nav nav-pills" id="viewTabs">
+                    <li class="nav-item">
+                        <button class="nav-link active fw-semibold" id="tabTreeBtn" data-view="tree">
+                            <i class="bi bi-diagram-3-fill me-1"></i> Goal &rarr; Sub-Tasks Tree View
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link fw-semibold" id="tabKanbanBtn" data-view="kanban">
+                            <i class="bi bi-kanban-fill me-1"></i> Kanban Columns View
+                        </button>
+                    </li>
+                </ul>
+                <small class="text-muted">Every AI Goal automatically nests its generated sub-tasks underneath</small>
+            </div>
+
+            <!-- VIEW 1: GOAL -> SUB-TASKS TREE VIEW -->
+            <div id="goalTreeView"></div>
+
+            <!-- VIEW 2: KANBAN COLUMNS VIEW -->
+            <div id="kanbanBoardView" class="row g-3 d-none">
+                <div class="col-md-4">
+                    <div class="kanban-col">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h6 class="fw-bold text-uppercase text-secondary mb-0">To Do</h6>
+                            <span class="badge bg-secondary rounded-pill" id="count-todo">0</span>
+                        </div>
+                        <div id="col-todo"></div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="kanban-col">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h6 class="fw-bold text-uppercase text-primary mb-0">In Progress</h6>
+                            <span class="badge bg-primary rounded-pill" id="count-in_progress">0</span>
+                        </div>
+                        <div id="col-in_progress"></div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="kanban-col">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h6 class="fw-bold text-uppercase text-success mb-0">Done</h6>
+                            <span class="badge bg-success rounded-pill" id="count-done">0</span>
+                        </div>
+                        <div id="col-done"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL: NEW SUB-TASK -->
+<div class="modal fade" id="newTaskModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Create New Sub-Task</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="createTaskForm">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Main Task / Parent Goal</label>
+                        <input type="text" id="taskGoalTitle" class="form-control" value="General Task" placeholder="e.g., User Authentication Module">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Sub-Task Title</label>
+                        <input type="text" id="taskTitle" class="form-control" required placeholder="e.g., Write Pytest Fixtures">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Description</label>
+                        <textarea id="taskDesc" class="form-control" rows="2"></textarea>
+                    </div>
+                    <div class="row">
+                        <div class="col-6 mb-3">
+                            <label class="form-label">Priority</label>
+                            <select id="taskPriority" class="form-select">
+                                <option value="High">High</option>
+                                <option value="Medium" selected>Medium</option>
+                                <option value="Low">Low</option>
+                            </select>
+                        </div>
+                        <div class="col-6 mb-3">
+                            <label class="form-label">Due Date</label>
+                            <input type="date" id="taskDueDate" class="form-control" value="2026-11-25">
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Tags (comma-separated)</label>
+                        <input type="text" id="taskTags" class="form-control" placeholder="fastapi, pytest, backend">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Sub-Task</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- DRAWER: AI PILOT SSE STREAMER -->
+<div class="offcanvas offcanvas-end" tabindex="-1" id="aiPilotDrawer">
+    <div class="offcanvas-header border-bottom">
+        <h5 class="offcanvas-title fw-bold"><i class="bi bi-stars text-primary me-2"></i>AI Project Pilot</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+    </div>
+    <div class="offcanvas-body">
+        <div class="mb-3">
+            <label class="form-label fw-semibold">LLM Provider</label>
+            <select id="aiProvider" class="form-select">
+                <option value="ollama" selected>Ollama (Local - llama3.2)</option>
+                <option value="groq">Groq Cloud (Fast - GPT-OSS)</option>
+            </select>
+        </div>
+        <div class="mb-3">
+            <label class="form-label fw-semibold">Model Name</label>
+            <input type="text" id="aiModelName" class="form-control" value="llama3.2">
+        </div>
+        <div class="mb-3">
+            <label class="form-label fw-semibold">Main Project Goal (Parent Task)</label>
+            <textarea id="aiGoalInput" class="form-control" rows="4" placeholder="e.g., Build a REST API with FastAPI, SQLite, and pytest"></textarea>
+        </div>
+        <button id="generateAiBtn" class="btn btn-pilot w-100">
+            <span id="aiBtnText"><i class="bi bi-magic me-1"></i> Stream Sub-Task Tree</span>
+            <span id="aiSpinner" class="spinner-border spinner-border-sm d-none"></span>
+        </button>
+        <div id="aiAlert" class="alert alert-info mt-3 d-none small"></div>
+    </div>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+$(document).ready(function () {
+    let allTasks = [];
+    let currentView = "tree";
+
+    function escapeHtml(str) {
+        return String(str || "").replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    $("#aiPilotDrawer").on("hidden.bs.offcanvas show.bs.offcanvas", function () {
+        $("#aiAlert").addClass("d-none").removeClass("alert-info alert-success alert-danger").text("");
+    });
+
+    function getMoveButtonsHtml(task) {
+        if (task.status === "todo") {
+            return `<button class="btn btn-sm btn-outline-primary move-btn" data-id="${task.id}" data-status="in_progress">Start <i class="bi bi-arrow-right"></i></button>`;
+        } else if (task.status === "in_progress") {
+            return `
+                <button class="btn btn-sm btn-outline-secondary move-btn me-1" data-id="${task.id}" data-status="todo"><i class="bi bi-arrow-left"></i></button>
+                <button class="btn btn-sm btn-outline-success move-btn" data-id="${task.id}" data-status="done">Done <i class="bi bi-check2"></i></button>
+            `;
+        } else {
+            return `<button class="btn btn-sm btn-outline-secondary move-btn" data-id="${task.id}" data-status="in_progress"><i class="bi bi-arrow-left"></i> Reopen</button>`;
+        }
+    }
+
+    function buildCardHtml(task, isStreamed = false) {
+        const tagsHtml = (task.tags || []).map(tag => `<span class="badge bg-light text-dark border me-1">#${escapeHtml(tag)}</span>`).join("");
+        const goalLabel = escapeHtml(task.goal_title || "General Task");
+
+        return `
+            <div class="task-card ${isStreamed ? 'stream-card-enter' : ''}">
+                <div class="parent-goal-pill" title="Main Project Goal">
+                    <i class="bi bi-bullseye mt-1"></i>
+                    <span>Main Goal: ${goalLabel}</span>
+                </div>
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <span class="badge badge-${escapeHtml(task.priority)}">${escapeHtml(task.priority)}</span>
+                    <button class="btn btn-sm text-danger p-0 delete-btn" data-id="${task.id}"><i class="bi bi-trash"></i></button>
+                </div>
+                <div class="subtask-kicker"><i class="bi bi-arrow-return-right me-1"></i>Sub-Task</div>
+                <h6 class="fw-bold mb-1">${escapeHtml(task.title)}</h6>
+                <p class="text-muted small mb-2">${escapeHtml(task.description || "")}</p>
+                <div class="mb-2">${tagsHtml}</div>
+                <div class="d-flex justify-content-between align-items-center border-top pt-2">
+                    <small class="text-secondary"><i class="bi bi-calendar-event me-1"></i>${escapeHtml(task.due_date)}</small>
+                    <div>${getMoveButtonsHtml(task)}</div>
+                </div>
+            </div>
+        `;
+    }
+
+    function renderGoalTree(tasks) {
+        const container = $("#goalTreeView");
+        container.empty();
+
+        if (!tasks.length) {
+            container.html(`<div class="alert alert-light border text-center py-4">No Main Goals or Sub-Tasks match your filter. Click <strong>Ask Pilot</strong> to generate a Goal Tree!</div>`);
+            return;
+        }
+
+        const groups = new Map();
+        tasks.forEach(t => {
+            const g = (t.goal_title || "General Task").trim();
+            if (!groups.has(g)) groups.set(g, []);
+            groups.get(g).push(t);
+        });
+
+        groups.forEach((subtasks, goalTitle) => {
+            const doneCount = subtasks.filter(s => s.status === "done").length;
+            const pct = Math.round((doneCount / subtasks.length) * 100);
+
+            const branchHtml = subtasks.map(st => {
+                const statusLabel = st.status === "done" ? "Done" : (st.status === "in_progress" ? "In Progress" : "To Do");
+                const tagsHtml = (st.tags || []).map(tag => `<span class="badge bg-white text-dark border me-1">#${escapeHtml(tag)}</span>`).join("");
+
+                return `
+                    <div class="subtask-node">
+                        <div style="max-width: 68%;">
+                            <div class="d-flex align-items-center gap-2 mb-1">
+                                <span class="badge status-chip-${st.status}">${statusLabel}</span>
+                                <span class="badge badge-${escapeHtml(st.priority)}">${escapeHtml(st.priority)}</span>
+                                <span class="fw-bold">${escapeHtml(st.title)}</span>
+                            </div>
+                            <div class="text-muted small mb-1">${escapeHtml(st.description || "")}</div>
+                            <div>${tagsHtml} <small class="text-secondary ms-1"><i class="bi bi-calendar-event me-1"></i>${escapeHtml(st.due_date)}</small></div>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            ${getMoveButtonsHtml(st)}
+                            <button class="btn btn-sm btn-outline-danger delete-btn" data-id="${st.id}" title="Delete Sub-Task"><i class="bi bi-trash"></i></button>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+
+            container.append(`
+                <div class="goal-tree-group">
+                    <div class="goal-tree-header">
+                        <div>
+                            <div class="text-uppercase fw-bold small" style="color:#6d28d9;">
+                                <i class="bi bi-bullseye me-1"></i> Main Project Goal
+                            </div>
+                            <h5 class="fw-bold mb-0">${escapeHtml(goalTitle)}</h5>
+                        </div>
+                        <div class="d-flex align-items-center gap-3">
+                            <span class="badge bg-dark">${doneCount} / ${subtasks.length} Sub-Tasks Done (${pct}%)</span>
+                            <button class="btn btn-sm btn-outline-primary add-subtask-for-goal" data-goal="${escapeHtml(goalTitle)}">
+                                <i class="bi bi-plus-circle me-1"></i> Add Sub-Task
+                            </button>
+                        </div>
+                    </div>
+                    <div class="subtask-branch-list">
+                        ${branchHtml}
+                    </div>
+                </div>
+            `);
+        });
+    }
+
+    function refreshAnalytics() {
+        $.get("/api/analytics", function (stats) {
+            $("#count-todo").text(stats.by_status.todo);
+            $("#count-in_progress").text(stats.by_status.in_progress);
+            $("#count-done").text(stats.by_status.done);
+
+            $("#progressBar").css("width", stats.completion_rate + "%");
+            $("#progressText").text(`${stats.completion_rate}% Completed (${stats.by_status.done}/${stats.total_tasks})`);
+
+            $("#statGoals").text(stats.total_goals || 0);
+            $("#statHigh").text(stats.by_priority.High);
+            $("#statMed").text(stats.by_priority.Medium);
+            $("#statLow").text(stats.by_priority.Low);
+
+            const rollupHtml = (stats.by_goal || []).map(g => `
+                <div class="p-1 px-2 rounded bg-secondary bg-opacity-25 d-flex justify-content-between align-items-center" style="cursor:pointer;" onclick="$('#searchInput').val('${escapeHtml(g.goal_title)}').trigger('keyup')">
+                    <span class="text-truncate me-2" title="${escapeHtml(g.goal_title)}">🎯 ${escapeHtml(g.goal_title)}</span>
+                    <span class="badge bg-primary">${g.completed_subtasks}/${g.total_subtasks}</span>
+                </div>
+            `).join("");
+            $("#goalRollupBox").html(rollupHtml || "<span class='text-muted'>No goals yet</span>");
+
+            const tagBadges = stats.unique_tags.map(t => `<span class="badge bg-secondary">#${escapeHtml(t)}</span>`).join("");
+            $("#uniqueTagsBox").html(tagBadges || "<span class='text-muted'>None</span>");
+        });
+    }
+
+    function renderAllViews(tasks) {
+        renderGoalTree(tasks);
+        $("#col-todo, #col-in_progress, #col-done").empty();
+        tasks.forEach(t => $(`#col-${t.status}`).append(buildCardHtml(t, false)));
+    }
+
+    function loadBoard() {
+        $.get("/api/tasks", function (tasks) {
+            allTasks = tasks;
+            const q = $("#searchInput").val().toLowerCase().replace(/^#/, "");
+            const filtered = q ? allTasks.filter(t =>
+                t.title.toLowerCase().includes(q) ||
+                (t.goal_title || "").toLowerCase().includes(q) ||
+                (t.tags || []).some(tag => tag.toLowerCase().includes(q))
+            ) : allTasks;
+            renderAllViews(filtered);
+            refreshAnalytics();
+        });
+    }
+
+    $("#viewTabs .nav-link").on("click", function () {
+        $("#viewTabs .nav-link").removeClass("active");
+        $(this).addClass("active");
+        currentView = $(this).data("view");
+        if (currentView === "tree") {
+            $("#goalTreeView").removeClass("d-none");
+            $("#kanbanBoardView").addClass("d-none");
+        } else {
+            $("#goalTreeView").addClass("d-none");
+            $("#kanbanBoardView").removeClass("d-none");
+        }
+    });
+
+    $(document).on("click", ".add-subtask-for-goal", function () {
+        $("#taskGoalTitle").val($(this).data("goal"));
+        new bootstrap.Modal(document.getElementById("newTaskModal")).show();
+    });
+
+    $("#createTaskForm").on("submit", function (e) {
+        e.preventDefault();
+        const rawTags = $("#taskTags").val().split(",").map(s => s.trim()).filter(Boolean);
+        $.ajax({
+            url: "/api/tasks",
+            type: "POST",
+            contentType: "application/json",
+            data: JSON.stringify({
+                goal_title: $("#taskGoalTitle").val().trim() || "General Task",
+                title: $("#taskTitle").val(),
+                description: $("#taskDesc").val(),
+                priority: $("#taskPriority").val(),
+                status: "todo",
+                due_date: $("#taskDueDate").val(),
+                tags: rawTags
+            }),
+            success: function () {
+                $("#createTaskForm")[0].reset();
+                $("#taskGoalTitle").val("General Task");
+                bootstrap.Modal.getInstance(document.getElementById("newTaskModal")).hide();
+                loadBoard();
+            }
+        });
+    });
+
+    $(document).on("click", ".move-btn", function () {
+        $.ajax({
+            url: `/api/tasks/${$(this).data("id")}/status`,
+            type: "PATCH",
+            contentType: "application/json",
+            data: JSON.stringify({ status: $(this).data("status") }),
+            success: loadBoard
+        });
+    });
+
+    $(document).on("click", ".delete-btn", function () {
+        $.ajax({ url: `/api/tasks/${$(this).data("id")}`, type: "DELETE", success: loadBoard });
+    });
+
+    $("#searchInput").on("keyup", function () {
+        const q = $(this).val().toLowerCase().replace(/^#/, "");
+        renderAllViews(allTasks.filter(t =>
+            t.title.toLowerCase().includes(q) ||
+            (t.goal_title || "").toLowerCase().includes(q) ||
+            (t.tags || []).some(tag => tag.toLowerCase().includes(q))
+        ));
+    });
+
+    $("#exportJsonBtn").on("click", function () {
+        $.post("/api/backup", function (res) {
+            alert("✅ Exported JSON backup to:\n" + res.file_path);
+        });
+    });
+
+    $("#aiProvider").on("change", function () {
+        $("#aiModelName").val($(this).val() === "ollama" ? "llama3.2" : "openai/gpt-oss-20b");
+    });
+
+    $("#generateAiBtn").on("click", async function () {
+        const goal = $("#aiGoalInput").val().trim();
+        const provider = $("#aiProvider").val();
+        const model_name = $("#aiModelName").val().trim();
+        if (goal.length < 3) return alert("Enter a Main Project Goal (at least 3 characters).");
+
+        $("#aiBtnText").addClass("d-none");
+        $("#aiSpinner").removeClass("d-none");
+        $("#generateAiBtn").prop("disabled", true);
+        $("#aiAlert").removeClass("d-none alert-danger alert-success").addClass("alert-info").text(`📡 Streaming sub-tasks under "${goal}"...`);
+
+        let count = 0;
+        try {
+            const response = await fetch("/api/pilot/stream", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ goal, provider, model_name: model_name || null })
+            });
+            if (response.status === 429) throw new Error("Rate limit reached (10/min).");
+            if (!response.ok) throw new Error("Stream failed.");
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder("utf-8");
+            let buf = "";
+
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buf += decoder.decode(value, { stream: true });
+                const frames = buf.split("\n\n");
+                buf = frames.pop();
+
+                for (const frame of frames) {
+                    if (!frame.startsWith("data: ")) continue;
+                    const evt = JSON.parse(frame.replace("data: ", ""));
+                    if (evt.type === "task") {
+                        count++;
+                        allTasks.unshift(evt.task);
+                        renderAllViews(allTasks);
+                        refreshAnalytics();
+                        $("#aiAlert").text(`⚡ Streamed ${count} sub-task(s) under "${goal}"...`);
+                    } else if (evt.type === "done") {
+                        $("#aiGoalInput").val("");
+                        $("#aiAlert").removeClass("alert-info").addClass("alert-success").text(`✨ Streamed ${count} sub-tasks under "${goal}"!`);
+                        setTimeout(() => $("#aiAlert").addClass("d-none").text(""), 3000);
+                    } else if (evt.type === "error") {
+                        throw new Error(evt.detail);
+                    }
+                }
+            }
+        } catch (err) {
+            $("#aiAlert").removeClass("alert-info").addClass("alert-danger").text("❌ " + err.message);
+        } finally {
+            $("#aiBtnText").removeClass("d-none");
+            $("#aiSpinner").addClass("d-none");
+            $("#generateAiBtn").prop("disabled", false);
+        }
+    });
+
+    function connectWebSocket() {
+        const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+        const ws = new WebSocket(`${proto}//${window.location.host}/ws/board`);
+        ws.onopen = () => $("#wsBadge").removeClass("bg-secondary bg-danger").addClass("bg-success").text("Live");
+        ws.onmessage = () => loadBoard();
+        ws.onclose = () => {
+            $("#wsBadge").removeClass("bg-success").addClass("bg-danger").text("Offline");
+            setTimeout(connectWebSocket, 3000);
+        };
+    }
+
+    loadBoard();
+    connectWebSocket();
+});
+</script>
+</body>
+</html>
